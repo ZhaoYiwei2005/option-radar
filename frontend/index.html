@@ -1,0 +1,713 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Options Radar — 美股期权波段辅助与自动风控台</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&family=Instrument+Serif:ital@0;1&family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body class="flex flex-col">
+
+  <!-- ===================================================================== -->
+  <!-- MINIMAL STICKY HEADER                                                 -->
+  <!-- ===================================================================== -->
+  <header class="sticky top-0 z-40 bg-[#f7f6f2]/90 backdrop-blur-md border-b border-[#e8e5dd]">
+    <div class="max-w-6xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-3">
+
+      <!-- Left: Quiet Brand & Market Clock -->
+      <div class="flex items-center gap-4 min-w-0">
+        <div class="flex items-center gap-2 shrink-0">
+          <svg class="w-4 h-4 text-[#161513]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="9" stroke-opacity="0.3" />
+            <circle cx="12" cy="12" r="4.5" stroke-opacity="0.6" />
+            <path d="M12 12l6-5.5" />
+            <circle cx="12" cy="12" r="1.4" fill="currentColor" />
+          </svg>
+          <span class="text-[15px] font-semibold tracking-tight text-[#161513]">Options Radar</span>
+        </div>
+
+        <span class="hidden sm:inline-block h-3.5 w-px bg-[#dcd8ce]"></span>
+
+        <div class="hidden sm:flex items-center gap-2.5 text-xs text-[#5c5850]">
+          <span id="market-session-badge" class="tag tag-neutral">--</span>
+          <span id="et-clock" class="mono text-[#161513]">--:--:-- ET</span>
+          <span class="text-[#c5c0b5]">·</span>
+          <span class="text-[#938e83]">下次扫描 <strong id="next-scan-countdown" class="mono font-medium text-[#161513] ml-0.5">--:--:--</strong></span>
+        </div>
+      </div>
+
+      <!-- Right: Provider, Notifications, Connection -->
+      <div class="flex items-center gap-2 shrink-0">
+        <span id="provider-badge" class="tag tag-neutral mono">未连接</span>
+
+        <button id="btn-open-notifications" class="btn btn-ghost !py-1.5 !px-2.5 relative" title="网页内通知中心">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
+          </svg>
+          <span class="hidden sm:inline">通知</span>
+          <span id="unread-badge" class="hidden min-w-[18px] h-[18px] px-1 rounded-full bg-[#c63737] text-white text-[10px] font-semibold flex items-center justify-center mono">0</span>
+        </button>
+
+        <button id="btn-open-connection" class="btn btn-ghost !py-1.5 !px-2.5">
+          <span id="conn-dot" class="status-dot offline"></span>
+          <span>连接</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- ===================================================================== -->
+  <!-- MAIN CONTENT                                                          -->
+  <!-- ===================================================================== -->
+  <main class="max-w-6xl w-full mx-auto px-4 sm:px-6 py-7 flex-1 space-y-6">
+
+    <!-- Disconnected Notice -->
+    <section id="disconnected-banner" class="hidden sheet p-5 border-[#ecdba8] bg-[#fbf6e8]/70 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+      <div>
+        <h2 class="text-sm font-semibold text-[#161513]">尚未连接后端 API</h2>
+        <p class="text-xs text-[#5c5850] mt-1">
+          静态前端不保存任何密钥。请配置你的 AWS 后端地址与 Bearer Token（仅保存在当前浏览器 localStorage）。
+        </p>
+      </div>
+      <button id="btn-banner-connect" class="btn btn-ink shrink-0">配置连接</button>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- QUIET LUXURY ACCOUNT LEDGER SHEET                                   -->
+    <!-- =================================================================== -->
+    <section class="sheet overflow-hidden stagger-in">
+      <!-- Top Hero Row: Total Equity + Portfolio Heat -->
+      <div class="p-6 sm:p-7 flex flex-col md:flex-row md:items-end justify-between gap-6 border-b border-[#efede7]">
+        <div>
+          <div class="text-xs text-[#938e83]">模拟账户总权益 · 起始 $100,000</div>
+          <div class="flex flex-wrap items-baseline gap-3 mt-1.5">
+            <div id="kpi-equity" class="mono text-3xl sm:text-[40px] font-semibold tracking-tight leading-none text-[#161513]">$100,000.00</div>
+            <div id="kpi-return" class="mono text-sm font-medium text-[#5c5850]">+0.00% ($0.00)</div>
+          </div>
+        </div>
+
+        <div class="w-full md:w-72 space-y-2">
+          <div class="flex items-center justify-between text-xs">
+            <span class="text-[#938e83]">组合风险敞口</span>
+            <span id="kpi-heat-pct" class="mono font-medium text-[#161513]">0.0% / 20%</span>
+          </div>
+          <div class="bar-track">
+            <div id="kpi-heat-bar" class="bar-fill bg-[#161513]" style="width: 0%"></div>
+          </div>
+          <div id="kpi-heat-dollars" class="mono text-[11px] text-[#938e83] text-right">$0.00 / $20,000.00</div>
+        </div>
+      </div>
+
+      <!-- Bottom 4-Column Quiet Metrics Strip -->
+      <div class="grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 divide-x divide-[#efede7] bg-[#faf9f6]/60">
+        <div class="px-6 py-4">
+          <div class="text-[11px] text-[#938e83]">可用现金</div>
+          <div id="kpi-cash" class="mono text-lg font-semibold text-[#161513] mt-1">$100,000.00</div>
+          <div id="kpi-open-mv" class="mono text-[11px] text-[#938e83] mt-0.5">持仓市值 $0.00</div>
+        </div>
+
+        <div class="px-6 py-4">
+          <div class="text-[11px] text-[#938e83]">已实现 / 浮动盈亏</div>
+          <div id="kpi-realized" class="mono text-lg font-semibold text-[#161513] mt-1">$0.00</div>
+          <div id="kpi-unrealized" class="mono text-[11px] text-[#938e83] mt-0.5">浮盈 $0.00</div>
+        </div>
+
+        <div class="px-6 py-4">
+          <div class="text-[11px] text-[#938e83]">执行池胜率 / 期望</div>
+          <div id="kpi-winrate" class="mono text-lg font-semibold text-[#161513] mt-1">0.0%</div>
+          <div id="kpi-expectancy" class="mono text-[11px] text-[#938e83] mt-0.5">期望 $0.00 · 0 笔已平</div>
+        </div>
+
+        <div class="px-6 py-4">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-[11px] text-[#5b4bb7]">影子池对照</span>
+            <span id="kpi-shadow-count" class="mono text-[11px] text-[#938e83]">0 持仓</span>
+          </div>
+          <div id="kpi-shadow-pnl" class="mono text-lg font-semibold text-[#5c5850] mt-1">$0.00</div>
+          <div id="kpi-shadow-meta" class="mono text-[11px] text-[#938e83] mt-0.5">跳过单后台自动跟踪</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- NAVIGATION RAIL                                                     -->
+    <!-- =================================================================== -->
+    <nav class="flex flex-wrap items-center justify-between gap-3 border-b border-[#e8e5dd]" role="tablist">
+      <div class="flex flex-wrap items-center">
+        <button class="nav-tab active" data-tab="candidates">
+          <span>今日候选</span>
+          <span id="tab-badge-candidates" class="mono text-xs text-[#938e83]"></span>
+        </button>
+        <button class="nav-tab" data-tab="positions">
+          <span>追踪池</span>
+          <span id="tab-badge-positions" class="mono text-xs text-[#938e83]"></span>
+        </button>
+        <button class="nav-tab" data-tab="analytics">
+          <span>复盘统计</span>
+        </button>
+        <button class="nav-tab" data-tab="settings">
+          <span>设置与仿真</span>
+        </button>
+      </div>
+
+      <div class="py-2 flex flex-wrap items-center gap-3 text-xs mono text-[#938e83]">
+        <span>QQQ <strong id="bench-qqq" class="font-medium text-[#161513] ml-0.5">--</strong></span>
+        <span>SPY <strong id="bench-spy" class="font-medium text-[#161513] ml-0.5">--</strong></span>
+        <span class="hidden md:inline text-[#d6d2c7]">·</span>
+        <span id="last-scan-meta" class="font-sans text-xs text-[#938e83]">尚未扫描</span>
+      </div>
+    </nav>
+
+    <!-- =================================================================== -->
+    <!-- TAB 1: CANDIDATES                                                   -->
+    <!-- =================================================================== -->
+    <section id="tab-candidates" class="tab-panel space-y-5">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div class="flex flex-wrap items-center gap-2.5">
+          <div class="seg-group">
+            <button class="seg-btn cand-dir-btn active" data-dir="ALL">全部</button>
+            <button class="seg-btn cand-dir-btn" data-dir="BULLISH">做多 Call</button>
+            <button class="seg-btn cand-dir-btn" data-dir="BEARISH">做空 Put</button>
+          </div>
+          <select id="cand-decision-filter" class="input-light !w-auto text-xs !py-1.5">
+            <option value="ALL">全部状态</option>
+            <option value="PENDING">待决策</option>
+            <option value="EXECUTED">已执行</option>
+            <option value="SKIPPED">已跳过</option>
+          </select>
+        </div>
+
+        <button id="btn-run-scan" class="btn btn-ink">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <circle cx="11" cy="11" r="7" />
+            <path d="M21 21l-4.35-4.35" />
+          </svg>
+          <span>立即扫描</span>
+        </button>
+      </div>
+
+      <div id="candidates-container" class="grid grid-cols-1 lg:grid-cols-2 gap-5"></div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- TAB 2: ACTIVE & SHADOW TRACKER POOL                                 -->
+    <!-- =================================================================== -->
+    <section id="tab-positions" class="tab-panel hidden space-y-5">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div class="flex flex-wrap items-center gap-2.5">
+          <div class="seg-group">
+            <button class="seg-btn pool-btn active" data-shadow="0">我的执行池</button>
+            <button class="seg-btn pool-btn" data-shadow="1">跳过单影子池</button>
+          </div>
+          <div class="seg-group">
+            <button class="seg-btn pos-status-btn active" data-status="OPEN">持仓中</button>
+            <button class="seg-btn pos-status-btn" data-status="CLOSED">已平仓</button>
+          </div>
+        </div>
+
+        <button id="btn-refresh-positions" class="btn btn-ghost">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+          </svg>
+          <span>刷新估值与风控</span>
+        </button>
+      </div>
+
+      <div id="positions-container" class="space-y-4"></div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- TAB 3: ANALYTICS & JOURNAL                                          -->
+    <!-- =================================================================== -->
+    <section id="tab-analytics" class="tab-panel hidden space-y-5">
+
+      <!-- Comparison Strip -->
+      <div class="sheet grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-[#efede7]">
+        <div class="p-5 sm:p-6">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs font-medium text-[#5c5850]">我的执行池</span>
+            <span id="ana-exec-count" class="tag tag-bull mono shrink-0">0 笔</span>
+          </div>
+          <div id="ana-exec-pnl" class="mono text-2xl sm:text-3xl font-semibold text-[#161513] mt-2">$0.00</div>
+          <div id="ana-exec-meta" class="mono text-[11px] text-[#938e83] mt-1.5">胜率 0% · 盈亏比 0 · 期望 $0</div>
+        </div>
+
+        <div class="p-5 sm:p-6">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs font-medium text-[#5b4bb7]">跳过单影子池</span>
+            <span id="ana-shadow-count" class="tag tag-shadow mono shrink-0">0 笔</span>
+          </div>
+          <div id="ana-shadow-pnl" class="mono text-2xl sm:text-3xl font-semibold text-[#161513] mt-2">$0.00</div>
+          <div id="ana-shadow-meta" class="mono text-[11px] text-[#938e83] mt-1.5">胜率 0% · 盈亏比 0 · 期望 $0</div>
+        </div>
+
+        <div class="p-5 sm:p-6 bg-[#faf9f6]/60">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs font-medium text-[#161513]">人工筛选 Alpha</span>
+            <span class="tag tag-neutral shrink-0">执行 vs 全量</span>
+          </div>
+          <div id="ana-alpha-delta" class="mono text-2xl sm:text-3xl font-semibold text-[#161513] mt-2">$0.00 / 笔</div>
+          <div id="ana-alpha-verdict" class="text-xs text-[#5c5850] mt-1.5">样本积累中，暂无明显差异</div>
+        </div>
+      </div>
+
+      <!-- Charts -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <div class="sheet p-6 lg:col-span-8">
+          <div class="flex flex-wrap items-baseline justify-between gap-2 mb-5">
+            <div>
+              <h3 class="text-sm font-semibold text-[#161513]">双资金净值曲线</h3>
+              <p class="text-xs text-[#938e83] mt-0.5">实线为你的执行池净值，虚线为全量信号（执行 + 跳过）基准</p>
+            </div>
+            <span class="mono text-[11px] text-[#938e83]">$100,000 起始</span>
+          </div>
+          <div class="h-64 relative">
+            <canvas id="equity-chart"></canvas>
+          </div>
+        </div>
+
+        <div class="sheet p-6 lg:col-span-4">
+          <div class="mb-5">
+            <h3 class="text-sm font-semibold text-[#161513]">出场归因分布</h3>
+            <p class="text-xs text-[#938e83] mt-0.5">执行池自动风控与手动平仓占比</p>
+          </div>
+          <div class="h-64 relative flex items-center justify-center">
+            <canvas id="exit-reason-chart"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <!-- Closed Trades Table -->
+      <div class="sheet overflow-hidden">
+        <div class="p-5 border-b border-[#efede7] flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 class="text-sm font-semibold text-[#161513]">已平仓交易记录</h3>
+            <p class="text-xs text-[#938e83] mt-0.5">包含执行池与影子池所有自动及手动平仓结算明细</p>
+          </div>
+          <div class="flex items-center gap-2">
+            <select id="journal-pool-filter" class="input-light !w-auto text-xs !py-1.5">
+              <option value="ALL">全部池子</option>
+              <option value="EXECUTED">仅执行池</option>
+              <option value="SHADOW">仅影子池</option>
+            </select>
+            <button id="btn-export-csv" class="btn btn-ghost">导出 CSV</button>
+          </div>
+        </div>
+
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-xs border-collapse">
+            <thead>
+              <tr class="border-b border-[#efede7] bg-[#faf9f6] text-[11px] text-[#938e83] font-medium whitespace-nowrap">
+                <th class="py-3 pl-5 pr-3 font-medium">池子</th>
+                <th class="py-3 px-3 font-medium">标的与结构</th>
+                <th class="py-3 px-3 font-medium">组数</th>
+                <th class="py-3 px-3 font-medium">入场 → 出场</th>
+                <th class="py-3 px-3 font-medium">持有</th>
+                <th class="py-3 px-3 font-medium">触发原因</th>
+                <th class="py-3 pl-3 pr-5 text-right font-medium">净盈亏</th>
+              </tr>
+            </thead>
+            <tbody id="journal-tbody" class="divide-y divide-[#f0eee8]"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- TAB 4: SETTINGS & SIMULATION                                        -->
+    <!-- =================================================================== -->
+    <section id="tab-settings" class="tab-panel hidden space-y-6">
+
+      <!-- Mock Simulation Panel -->
+      <div id="mock-sim-panel" class="hidden sheet p-6 border-[#dcd6f7] bg-[#faf9fe] space-y-4">
+        <div class="flex flex-wrap items-start justify-between gap-3 pb-4 border-b border-[#ece8f9]">
+          <div>
+            <div class="flex items-center gap-2">
+              <h3 class="text-sm font-semibold text-[#161513]">行情推演面板</h3>
+              <span id="mock-date-badge" class="tag tag-shadow mono">--</span>
+            </div>
+            <p class="text-xs text-[#5c5850] mt-1">推进交易日或注入个股涨跌冲击，实时验证自动止损、自动止盈与时间止损。点击下方标的可快速填入目标。</p>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            <button class="btn btn-ghost" id="btn-mock-day1">+1 交易日</button>
+            <button class="btn btn-ghost" id="btn-mock-day5">+5 交易日</button>
+            <button class="btn btn-ghost" id="btn-mock-empty">空仓日行情</button>
+            <button class="btn btn-bear-soft" id="btn-mock-reset">重置价格</button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-3 items-end bg-white p-4 rounded-lg border border-[#e6e2f5]">
+          <div class="lg:col-span-2">
+            <label class="block text-[11px] text-[#938e83] mb-1">标的 Symbol</label>
+            <input id="mock-shock-symbol" type="text" class="input-light mono uppercase" value="ANT" />
+          </div>
+          <div class="lg:col-span-2">
+            <label class="block text-[11px] text-[#938e83] mb-1">冲击幅度 (%)</label>
+            <input id="mock-shock-pct" type="number" step="0.5" class="input-light mono" value="-22" />
+          </div>
+          <div class="lg:col-span-8 flex flex-wrap gap-2">
+            <button id="btn-mock-shock-apply" class="btn btn-ink">执行冲击并刷新风控</button>
+            <button class="btn btn-bull-soft mock-preset" data-sym="ANT" data-pct="-22">ANT -22% (空单止盈)</button>
+            <button class="btn btn-bear-soft mock-preset" data-sym="NVDA" data-pct="-8">NVDA -8% (多单止损)</button>
+            <button class="btn btn-bear-soft mock-preset" data-sym="ANT" data-pct="7">ANT +7% (空单止损)</button>
+          </div>
+        </div>
+
+        <div id="mock-ticker-tape" class="flex flex-wrap gap-2 text-xs mono"></div>
+      </div>
+
+      <!-- Global Settings Form -->
+      <form id="settings-form" class="sheet p-6 space-y-6">
+        <div class="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[#efede7]">
+          <div>
+            <h3 class="text-base font-semibold text-[#161513]">全局策略与风控参数</h3>
+            <p class="text-xs text-[#938e83] mt-0.5">修改后持久化保存在后端数据库，对后续扫描与新开仓即时生效</p>
+          </div>
+          <button type="submit" class="btn btn-ink">保存设置</button>
+        </div>
+
+        <div class="space-y-3">
+          <div class="text-xs font-semibold text-[#161513]">数据源与调度</div>
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div>
+              <label class="block text-xs text-[#5c5850] mb-1">行情数据源</label>
+              <select id="set-data_provider" class="input-light">
+                <option value="yfinance">yfinance（免费 · 约 15 分钟延迟）</option>
+                <option value="mock">mock（仿真引擎 · 支持推演）</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs text-[#5c5850] mb-1">自动定时扫描与盯盘</label>
+              <select id="set-scheduler_enabled" class="input-light">
+                <option value="true">开启（美东 09:46 扫描 + 盘中每 5 分钟）</option>
+                <option value="false">暂停自动定时任务</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs text-[#5c5850] mb-1">可选外部 Webhook</label>
+              <input id="set-webhook_url" type="url" class="input-light mono" placeholder="留空仅使用网页内通知" />
+            </div>
+          </div>
+        </div>
+
+        <div class="space-y-3 pt-4 border-t border-[#f0eee8]">
+          <div class="text-xs font-semibold text-[#161513]">账户资金与自动算组数</div>
+          <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+            <div>
+              <label class="block text-xs text-[#5c5850] mb-1">初始模拟本金 ($)</label>
+              <input id="set-starting_capital" type="number" step="1000" class="input-light mono" />
+            </div>
+            <div>
+              <label class="block text-xs text-[#5c5850] mb-1">单笔风险预算 (%)</label>
+              <input id="set-risk_per_trade_pct" type="number" step="0.1" class="input-light mono" />
+            </div>
+            <div>
+              <label class="block text-xs text-[#5c5850] mb-1">组合总风险上限 (%)</label>
+              <input id="set-max_open_risk_pct" type="number" step="1" class="input-light mono" />
+            </div>
+            <div>
+              <label class="block text-xs text-[#5c5850] mb-1">单笔最大组数</label>
+              <input id="set-max_contracts_cap" type="number" step="1" class="input-light mono" />
+            </div>
+          </div>
+        </div>
+
+        <div class="space-y-3 pt-4 border-t border-[#f0eee8]">
+          <div class="text-xs font-semibold text-[#161513]">自动出场与滑点规费</div>
+          <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+            <div>
+              <label class="block text-xs text-[#5c5850] mb-1">期权硬止损 (%)</label>
+              <input id="set-option_stop_pct" type="number" step="1" class="input-light mono" />
+            </div>
+            <div>
+              <label class="block text-xs text-[#5c5850] mb-1">自动止盈（最大盈利 %）</label>
+              <input id="set-tp_max_profit_pct" type="number" step="1" class="input-light mono" />
+            </div>
+            <div>
+              <label class="block text-xs text-[#5c5850] mb-1">最长持有交易日</label>
+              <input id="set-max_hold_trading_days" type="number" step="1" class="input-light mono" />
+            </div>
+            <div>
+              <label class="block text-xs text-[#5c5850] mb-1">临期保护 DTE</label>
+              <input id="set-min_dte_exit" type="number" step="1" class="input-light mono" />
+            </div>
+            <div>
+              <label class="block text-xs text-[#5c5850] mb-1">正股止损缓冲 (%)</label>
+              <input id="set-stock_stop_buffer_pct" type="number" step="0.1" class="input-light mono" />
+            </div>
+            <div>
+              <label class="block text-xs text-[#5c5850] mb-1">单腿滑点 ($)</label>
+              <input id="set-slippage_per_leg" type="number" step="0.01" class="input-light mono" />
+            </div>
+            <div>
+              <label class="block text-xs text-[#5c5850] mb-1">单腿规费 ($)</label>
+              <input id="set-fee_per_leg" type="number" step="0.01" class="input-light mono" />
+            </div>
+            <div>
+              <label class="block text-xs text-[#5c5850] mb-1">财报剔除天数</label>
+              <input id="set-earnings_blackout_days" type="number" step="1" class="input-light mono" />
+            </div>
+          </div>
+        </div>
+
+        <div class="space-y-3 pt-4 border-t border-[#f0eee8]">
+          <div class="text-xs font-semibold text-[#161513]">选股与流动性门禁</div>
+          <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+            <div>
+              <label class="block text-xs text-[#5c5850] mb-1">最小 RS vs QQQ (%)</label>
+              <input id="set-min_rs_vs_qqq_pct" type="number" step="0.1" class="input-light mono" />
+            </div>
+            <div>
+              <label class="block text-xs text-[#5c5850] mb-1">最小 RVOL</label>
+              <input id="set-min_rvol" type="number" step="0.1" class="input-light mono" />
+            </div>
+            <div>
+              <label class="block text-xs text-[#5c5850] mb-1">开仓最小 DTE</label>
+              <input id="set-dte_min" type="number" step="1" class="input-light mono" />
+            </div>
+            <div>
+              <label class="block text-xs text-[#5c5850] mb-1">开仓最大 DTE</label>
+              <input id="set-dte_max" type="number" step="1" class="input-light mono" />
+            </div>
+            <div>
+              <label class="block text-xs text-[#5c5850] mb-1">单腿最小 OI</label>
+              <input id="set-min_leg_oi" type="number" step="50" class="input-light mono" />
+            </div>
+            <div>
+              <label class="block text-xs text-[#5c5850] mb-1">最大单腿点差 (%)</label>
+              <input id="set-max_leg_spread_pct" type="number" step="1" class="input-light mono" />
+            </div>
+            <div>
+              <label class="block text-xs text-[#5c5850] mb-1">Debit/Width 下限 (%)</label>
+              <input id="set-min_debit_pct_of_width" type="number" step="1" class="input-light mono" />
+            </div>
+            <div>
+              <label class="block text-xs text-[#5c5850] mb-1">Debit/Width 上限 (%)</label>
+              <input id="set-max_debit_pct_of_width" type="number" step="1" class="input-light mono" />
+            </div>
+          </div>
+        </div>
+
+        <div class="space-y-2 pt-4 border-t border-[#f0eee8]">
+          <label class="block text-xs font-semibold text-[#161513]">扫描标的池（逗号或换行分隔）</label>
+          <textarea id="set-watchlist" rows="3" class="input-light mono text-xs leading-relaxed"></textarea>
+        </div>
+      </form>
+    </section>
+  </main>
+
+  <footer class="border-t border-[#e8e5dd] mt-10">
+    <div class="max-w-6xl mx-auto px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#938e83]">
+      <span>Options Radar · 纯模拟追踪与人工下单复核</span>
+      <span>不保存任何券商密码或交易密钥</span>
+    </div>
+  </footer>
+
+  <!-- ===================================================================== -->
+  <!-- NOTIFICATION DRAWER                                                   -->
+  <!-- ===================================================================== -->
+  <div id="notif-drawer" class="drawer-backdrop hidden">
+    <div class="drawer-panel">
+      <div class="p-5 border-b border-[#efede7] flex items-center justify-between">
+        <div>
+          <h3 class="text-sm font-semibold text-[#161513]">通知中心</h3>
+          <p class="text-xs text-[#938e83] mt-0.5">开盘信号、自动止盈与止损触发记录</p>
+        </div>
+        <div class="flex items-center gap-2">
+          <button id="btn-read-all-notifs" class="btn btn-ghost !py-1 !px-2.5 text-xs">全部已读</button>
+          <button id="btn-close-notifs" class="btn btn-ghost !py-1 !px-2.5 text-xs">✕</button>
+        </div>
+      </div>
+      <div id="notif-list" class="flex-1 overflow-y-auto p-4 space-y-2.5 bg-[#faf9f6]"></div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- MODAL 1: CONNECTION SETTINGS                                          -->
+  <!-- ===================================================================== -->
+  <div id="modal-connection" class="modal-backdrop hidden">
+    <div class="sheet w-full max-w-md p-6 space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 class="text-base font-semibold text-[#161513]">后端 API 连接设置</h3>
+        <button class="btn btn-ghost !py-1 !px-2 text-xs modal-close" data-target="modal-connection">✕</button>
+      </div>
+      <p class="text-xs text-[#5c5850] leading-relaxed">
+        填入 AWS 后端 HTTPS 地址（如 <span class="mono text-[#161513]">https://radar.duckdns.org</span>）与 <span class="mono text-[#161513]">RADAR_API_TOKEN</span>。凭据仅保存在当前浏览器 <span class="mono">localStorage</span>。
+      </p>
+      <div class="space-y-3">
+        <div>
+          <label class="block text-xs text-[#5c5850] mb-1">API Base URL</label>
+          <input id="conn-url" type="url" class="input-light mono" placeholder="https://api.yourdomain.com 或 http://127.0.0.1:8000" />
+        </div>
+        <div>
+          <label class="block text-xs text-[#5c5850] mb-1">Bearer Token</label>
+          <input id="conn-token" type="password" class="input-light mono" placeholder="输入后端 .env 中的 RADAR_API_TOKEN" />
+        </div>
+        <div id="conn-test-result" class="text-xs hidden p-3 rounded-md border"></div>
+      </div>
+      <div class="flex items-center justify-between pt-3 border-t border-[#efede7]">
+        <button id="btn-test-conn" class="btn btn-ghost">测试连接</button>
+        <div class="flex gap-2">
+          <button class="btn btn-ghost modal-close" data-target="modal-connection">取消</button>
+          <button id="btn-save-conn" class="btn btn-ink">保存并连接</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- MODAL 2: EXECUTE CANDIDATE                                            -->
+  <!-- ===================================================================== -->
+  <div id="modal-execute" class="modal-backdrop hidden">
+    <form id="form-execute" class="sheet w-full max-w-lg p-6 space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 id="exec-modal-title" class="text-base font-semibold text-[#161513]">确认执行并加入追踪池</h3>
+        <button type="button" class="btn btn-ghost !py-1 !px-2 text-xs modal-close" data-target="modal-execute">✕</button>
+      </div>
+      <input type="hidden" id="exec-candidate-id" />
+      <div id="exec-summary-box" class="bg-[#faf9f6] border border-[#e8e5dd] rounded-md p-3.5 text-xs space-y-1"></div>
+
+      <label class="flex items-center gap-3 p-3 rounded-md bg-[#faf9f6] border border-[#e8e5dd] cursor-pointer">
+        <input id="exec-live-sync" type="checkbox" class="accent-[#161513] w-4 h-4" />
+        <div>
+          <div class="text-xs font-medium text-[#161513]">我已在 Robinhood 实盘下单（实盘同步）</div>
+          <div class="text-[11px] text-[#938e83]">勾选后可覆盖实际成交净价与手数，精准同步盈亏</div>
+        </div>
+      </label>
+
+      <div class="grid grid-cols-2 gap-3">
+        <div>
+          <label class="block text-xs text-[#5c5850] mb-1">开仓组数</label>
+          <input id="exec-contracts" type="number" min="1" max="500" class="input-light mono" required />
+        </div>
+        <div>
+          <label class="block text-xs text-[#5c5850] mb-1">实盘成交净价（留空按估值）</label>
+          <input id="exec-actual-price" type="number" step="0.01" min="0.01" class="input-light mono" placeholder="自动估算" />
+        </div>
+        <div>
+          <label class="block text-xs text-[#5c5850] mb-1">正股失效止损位 ($)</label>
+          <input id="exec-stock-stop" type="number" step="0.01" class="input-light mono" required />
+        </div>
+        <div>
+          <label class="block text-xs text-[#5c5850] mb-1">期权硬止损 (%)</label>
+          <input id="exec-opt-stop" type="number" step="1" class="input-light mono" value="40" required />
+        </div>
+        <div>
+          <label class="block text-xs text-[#5c5850] mb-1">自动止盈（最大盈利 %）</label>
+          <input id="exec-tp-pct" type="number" step="1" class="input-light mono" value="60" required />
+        </div>
+        <div>
+          <label class="block text-xs text-[#5c5850] mb-1">最长持有交易日</label>
+          <input id="exec-max-days" type="number" step="1" class="input-light mono" value="10" required />
+        </div>
+      </div>
+
+      <div>
+        <label class="block text-xs text-[#5c5850] mb-1">备注</label>
+        <input id="exec-notes" type="text" class="input-light" placeholder="例如：放量跌破 VWAP，按计划止损" />
+      </div>
+
+      <div class="flex justify-end gap-2 pt-3 border-t border-[#efede7]">
+        <button type="button" class="btn btn-ghost modal-close" data-target="modal-execute">取消</button>
+        <button type="submit" class="btn btn-ink">确认执行入池</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- MODAL 3: EDIT POSITION RULES                                          -->
+  <!-- ===================================================================== -->
+  <div id="modal-rules" class="modal-backdrop hidden">
+    <form id="form-rules" class="sheet w-full max-w-md p-6 space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 id="rules-modal-title" class="text-base font-semibold text-[#161513]">调整单笔风控规则</h3>
+        <button type="button" class="btn btn-ghost !py-1 !px-2 text-xs modal-close" data-target="modal-rules">✕</button>
+      </div>
+      <input type="hidden" id="rules-pos-id" />
+      <div class="grid grid-cols-2 gap-3">
+        <div>
+          <label class="block text-xs text-[#5c5850] mb-1">正股失效止损位 ($)</label>
+          <input id="rules-stock-stop" type="number" step="0.01" class="input-light mono" required />
+        </div>
+        <div>
+          <label class="block text-xs text-[#5c5850] mb-1">期权硬止损 (%)</label>
+          <input id="rules-opt-stop" type="number" step="1" class="input-light mono" required />
+        </div>
+        <div>
+          <label class="block text-xs text-[#5c5850] mb-1">自动止盈（最大盈利 %）</label>
+          <input id="rules-tp-pct" type="number" step="1" class="input-light mono" required />
+        </div>
+        <div>
+          <label class="block text-xs text-[#5c5850] mb-1">最长持有交易日</label>
+          <input id="rules-max-days" type="number" step="1" class="input-light mono" required />
+        </div>
+        <div class="col-span-2">
+          <label class="block text-xs text-[#5c5850] mb-1">临期保护 DTE 阈值</label>
+          <input id="rules-min-dte" type="number" step="1" class="input-light mono" required />
+        </div>
+      </div>
+      <div>
+        <label class="block text-xs text-[#5c5850] mb-1">备注</label>
+        <input id="rules-notes" type="text" class="input-light" />
+      </div>
+      <div class="flex justify-end gap-2 pt-3 border-t border-[#efede7]">
+        <button type="button" class="btn btn-ghost modal-close" data-target="modal-rules">取消</button>
+        <button type="submit" class="btn btn-ink">保存调整</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- MODAL 4: MANUAL CLOSE POSITION                                        -->
+  <!-- ===================================================================== -->
+  <div id="modal-close-pos" class="modal-backdrop hidden">
+    <form id="form-close-pos" class="sheet w-full max-w-md p-6 space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 id="close-modal-title" class="text-base font-semibold text-[#161513]">手动平仓</h3>
+        <button type="button" class="btn btn-ghost !py-1 !px-2 text-xs modal-close" data-target="modal-close-pos">✕</button>
+      </div>
+      <input type="hidden" id="close-pos-id" />
+      <p id="close-modal-desc" class="text-xs text-[#5c5850] leading-relaxed"></p>
+      <div>
+        <label class="block text-xs text-[#5c5850] mb-1">实际平仓收回价（留空按估值扣滑点）</label>
+        <input id="close-actual-price" type="number" step="0.01" min="0" class="input-light mono" placeholder="留空自动结算" />
+      </div>
+      <div>
+        <label class="block text-xs text-[#5c5850] mb-1">平仓备注</label>
+        <input id="close-notes" type="text" class="input-light" placeholder="例如：提前锁利离场" />
+      </div>
+      <div class="flex justify-end gap-2 pt-3 border-t border-[#efede7]">
+        <button type="button" class="btn btn-ghost modal-close" data-target="modal-close-pos">取消</button>
+        <button type="submit" class="btn btn-bear">确认平仓</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- MODAL 5: ROBINHOOD CHECKLIST                                          -->
+  <!-- ===================================================================== -->
+  <div id="modal-checklist" class="modal-backdrop hidden">
+    <div class="sheet w-full max-w-lg p-6 space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 class="text-base font-semibold text-[#161513]">Robinhood 人工下单核对清单</h3>
+        <button class="btn btn-ghost !py-1 !px-2 text-xs modal-close" data-target="modal-checklist">✕</button>
+      </div>
+      <pre id="checklist-text" class="mono text-xs bg-[#faf9f6] border border-[#e8e5dd] rounded-md p-4 whitespace-pre-wrap text-[#161513] leading-relaxed"></pre>
+      <div class="flex justify-end gap-2 pt-2 border-t border-[#efede7]">
+        <button class="btn btn-ghost modal-close" data-target="modal-checklist">关闭</button>
+        <button id="btn-copy-checklist-again" class="btn btn-ink">复制到剪贴板</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Stack -->
+  <div id="toast-container"></div>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

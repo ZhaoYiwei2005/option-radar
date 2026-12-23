@@ -1,0 +1,25 @@
+[project]
+name = "options-radar-backend"
+version = "1.0.0"
+description = "Options Radar — US Equity Options Opening Candidate Scanner & Auto-Stop Tracker"
+requires-python = ">=3.12,<3.14"
+dependencies = [
+    "fastapi>=0.115.0",
+    "uvicorn[standard]>=0.32.0",
+    "pydantic>=2.9.0",
+    "apscheduler>=3.10.4",
+    "yfinance>=0.2.50",
+    "httpx>=0.27.2",
+    "python-dotenv>=1.0.1",
+    "tzdata>=2024.2",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3.0",
+    "pytest-asyncio>=0.24.0",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
