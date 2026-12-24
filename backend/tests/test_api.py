@@ -122,7 +122,7 @@ def test_full_closed_loop_scan_execute_skip_mock_step_analytics_csv():
         assert acct_after_skip["available_cash"] == acct_before_skip["available_cash"]
         assert acct_after_skip["open_risk_used"] == acct_before_skip["open_risk_used"]
 
-        # 5. Update rules on NVDA position via PATCH
+        # 5. Update rules on NVDA position via PATCH, and verify global sync_open_positions
         r_patch = client.patch(
             f"/api/positions/{pos_nvda['id']}/rules",
             json={"tp_max_profit_pct": 55.0},
@@ -130,6 +130,16 @@ def test_full_closed_loop_scan_execute_skip_mock_step_analytics_csv():
         )
         assert r_patch.status_code == 200
         assert r_patch.json()["position"]["tp_max_profit_pct"] == 55.0
+
+        r_sync = client.put(
+            "/api/settings",
+            json={"tp_max_profit_pct": 35.0, "apply_to_open_positions": True},
+            headers=headers,
+        )
+        assert r_sync.status_code == 200
+        assert r_sync.json()["synced_open_positions"] == 3
+        open_after_sync = client.get("/api/positions?status=OPEN&shadow=0", headers=headers).json()["positions"]
+        assert all(p["tp_max_profit_pct"] == 35.0 for p in open_after_sync)
 
         # 6. Mock step: shock ANT -25% => TAKE_PROFIT, shock NVDA -8% => STOCK_STOP
         r_step1 = client.post(

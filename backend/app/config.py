@@ -63,7 +63,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     # Exit & Stop Rules
     "stock_stop_buffer_pct": 0.5,  # 0.5% => 1.005 for bearish, 0.995 for bullish
     "option_stop_pct": 40.0,       # -40% hard stop on spread cost basis
-    "tp_max_profit_pct": 60.0,     # take profit at 60% of max profit
+    "tp_max_profit_pct": 35.0,     # take profit at +35% ROI on spread cost basis
     # Slippage & Fee Model
     "slippage_per_leg": 0.03,
     "fee_per_leg": 0.52,

@@ -127,23 +127,41 @@ def test_exit_priority_all_five_rules():
         )
         == "OPTION_STOP"
     )
-    # 3. TAKE_PROFIT (60% of max profit)
+    # 3. TAKE_PROFIT (+35% ROI on cost basis)
     assert (
         evaluate_exit_reason(
             direction="BULLISH",
             spot=160.0,
             stock_stop_price=140.0,
-            unrealized_pnl=1250.0,
-            unrealized_pct=62.5,
+            unrealized_pnl=720.0,
+            unrealized_pct=36.0,
             option_stop_pct=40.0,
             max_profit_total=2000.0,
-            tp_max_profit_pct=60.0,
+            tp_max_profit_pct=35.0,
             remaining_dte=28,
             min_dte_exit=14,
             trading_days_held=3,
             max_hold_trading_days=10,
         )
         == "TAKE_PROFIT"
+    )
+    # Below ROI threshold should NOT trigger take profit yet
+    assert (
+        evaluate_exit_reason(
+            direction="BULLISH",
+            spot=152.0,
+            stock_stop_price=140.0,
+            unrealized_pnl=620.0,
+            unrealized_pct=31.0,
+            option_stop_pct=40.0,
+            max_profit_total=2000.0,
+            tp_max_profit_pct=35.0,
+            remaining_dte=28,
+            min_dte_exit=14,
+            trading_days_held=3,
+            max_hold_trading_days=10,
+        )
+        is None
     )
     # 4. DTE_STOP (<= 14)
     assert (

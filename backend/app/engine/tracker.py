@@ -16,8 +16,8 @@ logger = logging.getLogger(__name__)
 
 EXIT_REASON_LABELS: dict[str, str] = {
     "STOCK_STOP": "正股失效止损",
-    "OPTION_STOP": "期权硬止损 (-40%)",
-    "TAKE_PROFIT": "自动止盈 (60% 最大盈利)",
+    "OPTION_STOP": "期权硬止损",
+    "TAKE_PROFIT": "自动止盈 (ROI)",
     "DTE_STOP": "临期保护止损 (DTE)",
     "TIME_STOP": "时间止损 (持仓周期到期)",
     "MANUAL": "人工手动平仓",
@@ -72,8 +72,8 @@ def evaluate_exit_reason(
     if unrealized_pct <= -abs(option_stop_pct):
         return "OPTION_STOP"
 
-    # 3. TAKE_PROFIT (lock 60% of theoretical max profit)
-    if max_profit_total > 0 and unrealized_pnl >= max_profit_total * (tp_max_profit_pct / 100.0):
+    # 3. TAKE_PROFIT (ROI % on cost basis, e.g. +35% return on total_cost_basis)
+    if tp_max_profit_pct > 0 and unrealized_pct >= abs(tp_max_profit_pct):
         return "TAKE_PROFIT"
 
     # 4. DTE_STOP (avoid final 14-day gamma/theta cliff)

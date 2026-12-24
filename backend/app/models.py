@@ -17,7 +17,7 @@ class ExecuteCandidateRequest(BaseModel):
     actual_entry_price: Optional[float] = Field(default=None, gt=0)
     stock_stop_price: Optional[float] = Field(default=None, gt=0)
     option_stop_pct: Optional[float] = Field(default=None, gt=0, le=100)
-    tp_max_profit_pct: Optional[float] = Field(default=None, gt=0, le=100)
+    tp_max_profit_pct: Optional[float] = Field(default=None, gt=0, le=500)
     max_hold_trading_days: Optional[int] = Field(default=None, ge=1, le=60)
     min_dte_exit: Optional[int] = Field(default=None, ge=0, le=60)
     notes: Optional[str] = Field(default=None, max_length=1000)
@@ -35,7 +35,7 @@ class ClosePositionRequest(BaseModel):
 class UpdatePositionRulesRequest(BaseModel):
     stock_stop_price: Optional[float] = Field(default=None, gt=0)
     option_stop_pct: Optional[float] = Field(default=None, gt=0, le=100)
-    tp_max_profit_pct: Optional[float] = Field(default=None, gt=0, le=100)
+    tp_max_profit_pct: Optional[float] = Field(default=None, gt=0, le=500)
     max_hold_trading_days: Optional[int] = Field(default=None, ge=1, le=60)
     min_dte_exit: Optional[int] = Field(default=None, ge=0, le=60)
     notes: Optional[str] = Field(default=None, max_length=1000)
@@ -61,7 +61,7 @@ class SettingsUpdateRequest(BaseModel):
     min_dte_exit: Optional[int] = Field(default=None, ge=0, le=60)
     stock_stop_buffer_pct: Optional[float] = Field(default=None, ge=0, le=10)
     option_stop_pct: Optional[float] = Field(default=None, gt=0, le=100)
-    tp_max_profit_pct: Optional[float] = Field(default=None, gt=0, le=100)
+    tp_max_profit_pct: Optional[float] = Field(default=None, gt=0, le=500)
     slippage_per_leg: Optional[float] = Field(default=None, ge=0, le=2)
     fee_per_leg: Optional[float] = Field(default=None, ge=0, le=20)
     min_rs_vs_qqq_pct: Optional[float] = Field(default=None, ge=0.1, le=20)
@@ -77,3 +77,4 @@ class SettingsUpdateRequest(BaseModel):
     data_provider: Optional[Literal["yfinance", "mock"]] = None
     scheduler_enabled: Optional[bool] = None
     webhook_url: Optional[str] = Field(default=None, max_length=500)
+    apply_to_open_positions: bool = False

@@ -247,7 +247,7 @@ def _open_position_from_candidate(
             "tp_max_profit_pct": (
                 float(tp_max_profit_pct)
                 if tp_max_profit_pct is not None
-                else float(settings.get("tp_max_profit_pct", 60.0))
+                else float(settings.get("tp_max_profit_pct", 35.0))
             ),
             "max_hold_trading_days": (
                 int(max_hold_trading_days)
@@ -574,9 +574,12 @@ def get_settings(db: Database = Depends(get_db)) -> dict[str, Any]:
 
 @api_router.put("/settings")
 def put_settings(
-    payload: SettingsUpdateRequest, db: Database = Depends(get_db)
+    request: Request,
+    payload: SettingsUpdateRequest,
+    db: Database = Depends(get_db),
 ) -> dict[str, Any]:
-    patch = payload.model_dump(exclude_none=True)
+    apply_open = bool(payload.apply_to_open_positions)
+    patch = payload.model_dump(exclude_none=True, exclude={"apply_to_open_positions"})
     current = db.get_settings()
     merged = {**current, **patch}
     if int(merged["dte_min"]) >= int(merged["dte_max"]):
@@ -586,4 +589,24 @@ def put_settings(
             status_code=400, detail="min_debit_pct_of_width 必须小于 max_debit_pct_of_width"
         )
     updated = db.update_settings(patch)
-    return {"settings": updated}
+
+    synced_count = 0
+    refresh_result = None
+    if apply_open:
+        synced_count = db.sync_open_positions_rules(
+            {
+                "option_stop_pct": updated.get("option_stop_pct"),
+                "tp_max_profit_pct": updated.get("tp_max_profit_pct"),
+                "max_hold_trading_days": updated.get("max_hold_trading_days"),
+                "min_dte_exit": updated.get("min_dte_exit"),
+            }
+        )
+        if synced_count > 0:
+            provider = get_active_provider(request)
+            refresh_result = refresh_positions(db, provider, record_snapshot=False)
+
+    return {
+        "settings": updated,
+        "synced_open_positions": synced_count,
+        "refresh": refresh_result,
+    }

@@ -699,6 +699,26 @@ class Database:
             self._conn.commit()
         return self.get_position(position_id)
 
+    def sync_open_positions_rules(self, updates: dict[str, Any]) -> int:
+        allowed = {
+            "option_stop_pct",
+            "tp_max_profit_pct",
+            "max_hold_trading_days",
+            "min_dte_exit",
+        }
+        filtered = {k: v for k, v in updates.items() if k in allowed and v is not None}
+        if not filtered:
+            return 0
+        set_clause = ", ".join(f"{k} = ?" for k in filtered)
+        params = list(filtered.values())
+        with self._lock:
+            cur = self._conn.execute(
+                f"UPDATE positions SET {set_clause} WHERE status = 'OPEN'",
+                params,
+            )
+            self._conn.commit()
+            return cur.rowcount
+
     # ------------------------------------------------------------------
     # Equity Snapshots
     # ------------------------------------------------------------------

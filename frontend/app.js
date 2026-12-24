@@ -2,8 +2,8 @@ import { RadarApi } from "./api.js";
 
 const EXIT_LABELS = {
   STOCK_STOP: "正股失效止损",
-  OPTION_STOP: "期权硬止损 (-40%)",
-  TAKE_PROFIT: "自动止盈 (60%)",
+  OPTION_STOP: "期权硬止损",
+  TAKE_PROFIT: "自动止盈 (ROI)",
   DTE_STOP: "临期保护 (DTE)",
   TIME_STOP: "时间止损",
   MANUAL: "手动平仓",
@@ -406,7 +406,7 @@ function buildRobinhoodChecklist(c) {
     `理论最大盈利: ${fmtMoney(c.recommended_contracts * c.per_spread_max_profit)} | 盈亏比: ${c.rr_ratio}:1 | 盈亏平衡: ${fmtPrice(c.breakeven)}`,
     `风控纪律:`,
     `  1) 正股失效止损位: ${fmtPrice(c.invalidation_price)} (${isBear ? "突破向上止损" : "跌破向下止损"})`,
-    `  2) 期权硬止损: -40% | 自动止盈: 最大盈利 60% | 最长持有 10 交易日或剩余 14 DTE`,
+    `  2) 期权硬止损: -${state.settings?.option_stop_pct ?? 40}% | 自动止盈: 本金 +${state.settings?.tp_max_profit_pct ?? 35}% ROI | 最长持有 ${state.settings?.max_hold_trading_days ?? 10} 交易日或剩余 ${state.settings?.min_dte_exit ?? 14} DTE`,
     `免责提示: 请在 Robinhood App 手动核对盘口点差后用 Limit Order 下单。`,
   ].join("\n");
 }
@@ -611,7 +611,7 @@ function openExecuteModal(cand) {
   $("exec-actual-price").value = "";
   $("exec-stock-stop").value = cand.invalidation_price;
   $("exec-opt-stop").value = s.option_stop_pct ?? 40;
-  $("exec-tp-pct").value = s.tp_max_profit_pct ?? 60;
+  $("exec-tp-pct").value = s.tp_max_profit_pct ?? 35;
   $("exec-max-days").value = s.max_hold_trading_days ?? 10;
   $("exec-notes").value = "";
   openModal("modal-execute");
@@ -671,10 +671,10 @@ function renderPositions() {
         0,
         Math.min(100, pnlPct < 0 ? (Math.abs(pnlPct) / Number(p.option_stop_pct || 40)) * 100 : 0)
       );
-      const tpTargetDollars =
-        Number(p.max_profit_total || 0) * (Number(p.tp_max_profit_pct || 60) / 100);
+      const tpRoiTarget = Number(p.tp_max_profit_pct || 35);
+      const tpTargetDollars = Number(p.total_cost_basis || 0) * (tpRoiTarget / 100);
       const tpProgress =
-        tpTargetDollars > 0 ? Math.max(0, Math.min(100, (pnl / tpTargetDollars) * 100)) : 0;
+        tpRoiTarget > 0 ? Math.max(0, Math.min(100, (pnlPct / tpRoiTarget) * 100)) : 0;
       const timeProgress = Math.max(
         0,
         Math.min(100, (Number(p.trading_days_held || 0) / Number(p.max_hold_trading_days || 10)) * 100)
@@ -731,8 +731,8 @@ function renderPositions() {
               <div class="text-[#5c5850] font-medium mt-0.5">${fmtPrice(p.current_spread_conservative)}</div>
             </div>
             <div class="p-3">
-              <div class="text-[11px] font-sans text-[#938e83]">止盈目标</div>
-              <div class="text-profit font-medium mt-0.5">${fmtMoney(tpTargetDollars)}</div>
+              <div class="text-[11px] font-sans text-[#938e83]">止盈目标 (+${tpRoiTarget}% ROI)</div>
+              <div class="text-profit font-medium mt-0.5">+${fmtMoney(tpTargetDollars)}</div>
             </div>
             <div class="p-3">
               <div class="text-[11px] font-sans text-[#938e83]">剩余 DTE / 已持</div>
@@ -764,8 +764,8 @@ function renderPositions() {
 
             <div class="space-y-1.5">
               <div class="flex justify-between">
-                <span class="text-[#938e83]">自动止盈 (${p.tp_max_profit_pct}%)</span>
-                <span class="mono text-profit">${tpProgress.toFixed(0)}%</span>
+                <span class="text-[#938e83]">自动止盈 (+${tpRoiTarget}% ROI)</span>
+                <span class="mono ${pnlPct >= 0 ? "text-profit" : "text-[#938e83]"}">${pnlPct >= 0 ? `+${pnlPct.toFixed(1)}%` : "0.0%"} / +${tpRoiTarget}%</span>
               </div>
               <div class="bar-track">
                 <div class="bar-fill bg-[#0d8559]" style="width: ${tpProgress.toFixed(0)}%"></div>
@@ -1397,11 +1397,22 @@ function initEvents() {
       min_debit_pct_of_width: Number($("set-min_debit_pct_of_width").value),
       max_debit_pct_of_width: Number($("set-max_debit_pct_of_width").value),
       watchlist: rawWatchlist,
+      apply_to_open_positions: Boolean($("set-apply_to_open_positions")?.checked),
     };
     try {
       const res = await RadarApi.updateSettings(payload);
       state.settings = res.settings;
-      showToast("设置已保存", `数据源：${res.settings.data_provider} · 标的数 ${res.settings.watchlist.length}`, "PROFIT");
+      const syncMsg =
+        res.synced_open_positions > 0
+          ? ` · 已同步 ${res.synced_open_positions} 笔持仓${
+              res.refresh?.closed_count ? `（触发平仓 ${res.refresh.closed_count} 笔）` : ""
+            }`
+          : "";
+      showToast(
+        "设置已保存",
+        `数据源：${res.settings.data_provider} · 止盈 +${res.settings.tp_max_profit_pct}% ROI${syncMsg}`,
+        "PROFIT"
+      );
       await refreshAll(true);
     } catch (err) {
       showToast("保存失败", err.message, "WARNING");
