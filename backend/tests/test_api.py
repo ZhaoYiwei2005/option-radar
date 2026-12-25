@@ -202,3 +202,97 @@ def test_full_closed_loop_scan_execute_skip_mock_step_analytics_csv():
         assert "SHADOW" in csv_text
         assert "ANT" in csv_text
         assert "NVDA" in csv_text
+
+
+def test_duplicate_entry_guard_same_day_and_active_position():
+    client, headers = _make_client()
+    with client:
+        # 1. Scan #1 and execute ANT (BEARISH) and skip PLTR (BULLISH -> shadow only)
+        cands1 = client.post("/api/scan/run", json={"provider": "mock"}, headers=headers).json()["candidates"]
+        ant1 = next(c for c in cands1 if c["symbol"] == "ANT")
+        pltr1 = next(c for c in cands1 if c["symbol"] == "PLTR")
+        assert ant1["execute_blocked_code"] is None
+
+        r_exec = client.post(
+            f"/api/candidates/{ant1['id']}/execute",
+            json={"mode": "PAPER"},
+            headers=headers,
+        )
+        assert r_exec.status_code == 200
+        ant_pos_id = r_exec.json()["position"]["id"]
+
+        # Skip PLTR into shadow pool -> must NOT block executing PLTR on a re-scan
+        assert client.post(f"/api/candidates/{pltr1['id']}/skip", json={}, headers=headers).status_code == 200
+
+        # 2. Re-scan on the SAME trading day -> ANT BEARISH must be flagged & blocked (409)
+        cands2 = client.post("/api/scan/run", json={"provider": "mock"}, headers=headers).json()["candidates"]
+        ant2 = next(c for c in cands2 if c["symbol"] == "ANT")
+        pltr2 = next(c for c in cands2 if c["symbol"] == "PLTR")
+        assert ant2["execute_blocked_code"] == "SAME_DAY_DIRECTION"
+        assert ant2["execute_blocked_badge"] == "今日同向已开仓"
+        assert pltr2["execute_blocked_code"] is None  # shadow does not block execute
+
+        r_dup_same_day = client.post(
+            f"/api/candidates/{ant2['id']}/execute",
+            json={"mode": "PAPER"},
+            headers=headers,
+        )
+        assert r_dup_same_day.status_code == 409
+
+        # 3. Even if ANT is closed today, same-day re-entry in BEARISH direction stays blocked
+        assert client.post(f"/api/positions/{ant_pos_id}/close", json={}, headers=headers).status_code == 200
+        cands2_after_close = client.get("/api/candidates?decision=PENDING", headers=headers).json()["candidates"]
+        ant2_closed = next(c for c in cands2_after_close if c["id"] == ant2["id"])
+        assert ant2_closed["execute_blocked_code"] == "SAME_DAY_DIRECTION"
+        assert (
+            client.post(f"/api/candidates/{ant2['id']}/execute", json={"mode": "PAPER"}, headers=headers).status_code
+            == 409
+        )
+
+        # 4. Execute NVDA today, advance to NEXT trading day while NVDA is still OPEN -> blocked by ACTIVE_POSITION
+        nvda2 = next(c for c in cands2 if c["symbol"] == "NVDA")
+        r_nvda = client.post(f"/api/candidates/{nvda2['id']}/execute", json={"mode": "PAPER"}, headers=headers)
+        assert r_nvda.status_code == 200
+        nvda_pos_id = r_nvda.json()["position"]["id"]
+
+        client.post(
+            "/api/mock/step",
+            json={"action": "advance_day", "days": 1, "auto_refresh": False},
+            headers=headers,
+        )
+        # Re-establish strong trend on next day so NVDA & ANT qualify again
+        client.post(
+            "/api/mock/step",
+            json={"action": "shock", "symbol": "NVDA", "pct_change": 4.0, "auto_refresh": False},
+            headers=headers,
+        )
+        client.post(
+            "/api/mock/step",
+            json={"action": "shock", "symbol": "ANT", "pct_change": -4.0, "auto_refresh": False},
+            headers=headers,
+        )
+        cands3 = client.post("/api/scan/run", json={"provider": "mock"}, headers=headers).json()["candidates"]
+        nvda3 = next(c for c in cands3 if c["symbol"] == "NVDA")
+        ant3 = next(c for c in cands3 if c["symbol"] == "ANT")
+
+        # NVDA is still OPEN from yesterday -> blocked across days (ACTIVE_POSITION)
+        assert nvda3["execute_blocked_code"] == "ACTIVE_POSITION"
+        assert nvda3["execute_blocked_badge"] == "已有同向持仓"
+        assert (
+            client.post(f"/api/candidates/{nvda3['id']}/execute", json={"mode": "PAPER"}, headers=headers).status_code
+            == 409
+        )
+
+        # ANT was CLOSED yesterday -> allowed on the new trading day!
+        assert ant3["execute_blocked_code"] is None
+        assert (
+            client.post(f"/api/candidates/{ant3['id']}/execute", json={"mode": "PAPER"}, headers=headers).status_code
+            == 200
+        )
+
+        # Closing NVDA immediately unlocks NVDA on the new day
+        assert client.post(f"/api/positions/{nvda_pos_id}/close", json={}, headers=headers).status_code == 200
+        cands3_after = client.get("/api/candidates?decision=PENDING", headers=headers).json()["candidates"]
+        nvda3_unlocked = next(c for c in cands3_after if c["id"] == nvda3["id"])
+        assert nvda3_unlocked["execute_blocked_code"] is None
+

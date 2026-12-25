@@ -441,6 +441,8 @@ function renderCandidates(latestRun) {
       const estTotalProfit = c.recommended_contracts * c.per_spread_max_profit;
       const riskPct = totalEquity > 0 ? (estTotalRisk / totalEquity) * 100 : 0;
 
+      const blockedReason = c.execute_blocked_reason || "";
+      const blockedBadge = c.execute_blocked_badge || "";
       const decisionTag =
         c.decision === "EXECUTED"
           ? `<span class="tag tag-bull">已执行</span>`
@@ -448,6 +450,8 @@ function renderCandidates(latestRun) {
           ? `<span class="tag tag-shadow">已跳过 · 影子追踪</span>`
           : c.decision === "EXPIRED"
           ? `<span class="tag tag-neutral">已过期</span>`
+          : blockedBadge
+          ? `<span class="tag tag-neutral" title="${escapeHtml(blockedReason)}">${escapeHtml(blockedBadge)}</span>`
           : `<span class="tag tag-warn">待决策</span>`;
 
       const rationaleHtml = (c.rationale || [])
@@ -527,6 +531,12 @@ function renderCandidates(latestRun) {
             }
           </div>
 
+          ${
+            blockedReason
+              ? `<div class="text-[11px] text-[#5c5850] bg-[#faf9f6] border border-[#e8e5dd] rounded-md px-3 py-2">${escapeHtml(blockedReason)}</div>`
+              : ""
+          }
+
           <!-- Clean Collapsible Rationale -->
           <details class="rationale-toggle">
             <summary class="flex items-center gap-1.5 text-xs text-[#938e83] hover:text-[#161513] transition-colors">
@@ -545,7 +555,11 @@ function renderCandidates(latestRun) {
               c.decision === "PENDING"
                 ? `
                   <button class="btn btn-ghost btn-skip-cand" data-id="${c.id}">跳过</button>
-                  <button class="btn btn-ink btn-exec-cand" data-id="${c.id}">执行</button>
+                  ${
+                    blockedReason
+                      ? `<button class="btn btn-ghost cursor-not-allowed" disabled title="${escapeHtml(blockedReason)}">${escapeHtml(blockedBadge || "已限开仓")}</button>`
+                      : `<button class="btn btn-ink btn-exec-cand" data-id="${c.id}">执行</button>`
+                  }
                 `
                 : `<span class="mono text-[11px] text-[#938e83]">${escapeHtml((c.decided_at || "").replace("T", " ").slice(0, 16))}</span>`
             }

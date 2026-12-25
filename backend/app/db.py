@@ -559,6 +559,54 @@ class Database:
             rows = self._conn.execute(sql, params).fetchall()
         return [dict(r) for r in rows]
 
+    def check_execute_guard(
+        self, *, symbol: str, direction: str, market_date_et: str
+    ) -> Optional[dict[str, str]]:
+        """Enforce max 1 executed position per (symbol, direction) per trading day,
+        and block stacking while an OPEN executed position already exists in that direction."""
+        sym = symbol.strip().upper()
+        dir_norm = direction.strip().upper()
+        dir_cn = "做多" if dir_norm == "BULLISH" else "做空"
+        with self._lock:
+            open_row = self._conn.execute(
+                """
+                SELECT id, entry_date_et FROM positions
+                WHERE is_shadow = 0 AND status = 'OPEN'
+                  AND symbol = ? AND direction = ?
+                LIMIT 1
+                """,
+                (sym, dir_norm),
+            ).fetchone()
+            if open_row:
+                if open_row["entry_date_et"] == market_date_et:
+                    return {
+                        "code": "SAME_DAY_DIRECTION",
+                        "badge": "今日同向已开仓",
+                        "reason": f"今日已执行过 {sym} {dir_cn}（持仓 #{open_row['id']}），同一交易日每标的同方向最多 1 笔",
+                    }
+                return {
+                    "code": "ACTIVE_POSITION",
+                    "badge": "已有同向持仓",
+                    "reason": f"当前仍持有 {sym} {dir_cn} 未平仓位（#{open_row['id']}，{open_row['entry_date_et']} 开仓），平仓前不可重复加仓",
+                }
+
+            same_day_row = self._conn.execute(
+                """
+                SELECT id, status FROM positions
+                WHERE is_shadow = 0 AND entry_date_et = ?
+                  AND symbol = ? AND direction = ?
+                LIMIT 1
+                """,
+                (market_date_et, sym, dir_norm),
+            ).fetchone()
+            if same_day_row:
+                return {
+                    "code": "SAME_DAY_DIRECTION",
+                    "badge": "今日同向已开仓",
+                    "reason": f"今日已执行过 {sym} {dir_cn}（#{same_day_row['id']} 已平仓），同一交易日每标的同方向最多 1 笔",
+                }
+        return None
+
     def update_position_mark(
         self,
         position_id: int,

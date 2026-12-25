@@ -124,6 +124,26 @@ def get_dashboard(request: Request, db: Database = Depends(get_db)) -> dict[str,
     }
 
 
+def _annotate_candidates_with_guard(
+    db: Database, candidates: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    enriched: list[dict[str, Any]] = []
+    for c in candidates:
+        item = dict(c)
+        guard = None
+        if item.get("decision") == "PENDING":
+            guard = db.check_execute_guard(
+                symbol=item["symbol"],
+                direction=item["direction"],
+                market_date_et=item["market_date_et"],
+            )
+        item["execute_blocked_code"] = guard["code"] if guard else None
+        item["execute_blocked_badge"] = guard["badge"] if guard else None
+        item["execute_blocked_reason"] = guard["reason"] if guard else None
+        enriched.append(item)
+    return enriched
+
+
 @api_router.post("/scan/run")
 def trigger_scan(
     request: Request,
@@ -132,7 +152,9 @@ def trigger_scan(
 ) -> dict[str, Any]:
     override = payload.provider if payload else None
     provider = get_active_provider(request, override)
-    return run_scan(db, provider, trigger_type="MANUAL")
+    result = run_scan(db, provider, trigger_type="MANUAL")
+    result["candidates"] = _annotate_candidates_with_guard(db, result.get("candidates") or [])
+    return result
 
 
 @api_router.get("/candidates")
@@ -143,11 +165,14 @@ def list_candidates(
     limit: int = Query(default=100, ge=1, le=500),
     db: Database = Depends(get_db),
 ) -> dict[str, Any]:
-    items = db.list_candidates(
-        market_date_et=date_str,
-        direction=direction.upper(),
-        decision=decision.upper(),
-        limit=limit,
+    items = _annotate_candidates_with_guard(
+        db,
+        db.list_candidates(
+            market_date_et=date_str,
+            direction=direction.upper(),
+            decision=decision.upper(),
+            limit=limit,
+        ),
     )
     latest_run = db.get_latest_scan_run()
     return {
@@ -291,6 +316,14 @@ def execute_candidate(
             detail=f"该候选已处理（当前状态：{cand['decision']}）",
         )
 
+    guard = db.check_execute_guard(
+        symbol=cand["symbol"],
+        direction=cand["direction"],
+        market_date_et=cand["market_date_et"],
+    )
+    if guard:
+        raise HTTPException(status_code=409, detail=guard["reason"])
+
     req = payload or ExecuteCandidateRequest()
     contracts = req.contracts if req.contracts is not None else int(cand["recommended_contracts"])
     if contracts <= 0:
@@ -360,6 +393,14 @@ def skip_candidate(
             status_code=409,
             detail=f"该候选已处理（当前状态：{cand['decision']}）",
         )
+
+    guard = db.check_execute_guard(
+        symbol=cand["symbol"],
+        direction=cand["direction"],
+        market_date_et=cand["market_date_et"],
+    )
+    if guard:
+        raise HTTPException(status_code=409, detail=guard["reason"])
 
     req = payload or SkipCandidateRequest()
     provider = get_active_provider(request)
