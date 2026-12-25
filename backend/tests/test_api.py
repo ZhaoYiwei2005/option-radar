@@ -296,3 +296,46 @@ def test_duplicate_entry_guard_same_day_and_active_position():
         nvda3_unlocked = next(c for c in cands3_after if c["id"] == nvda3["id"])
         assert nvda3_unlocked["execute_blocked_code"] is None
 
+
+def test_eod_close_weak_only_keeps_winners_and_cuts_weak_via_api():
+    client, headers = _make_client()
+    with client:
+        # Ensure WEAK_ONLY +10% default is active
+        settings = client.get("/api/settings", headers=headers).json()["settings"]
+        assert settings["eod_close_mode"] == "WEAK_ONLY"
+        assert settings["eod_keep_winner_min_roi_pct"] == 10.0
+
+        cands = client.post("/api/scan/run", json={"provider": "mock"}, headers=headers).json()["candidates"]
+        ant = next(c for c in cands if c["symbol"] == "ANT")
+        nvda = next(c for c in cands if c["symbol"] == "NVDA")
+
+        pos_ant = client.post(f"/api/candidates/{ant['id']}/execute", json={"mode": "PAPER"}, headers=headers).json()["position"]
+        pos_nvda = client.post(f"/api/candidates/{nvda['id']}/execute", json={"mode": "PAPER"}, headers=headers).json()["position"]
+
+        # Push ANT down -5% so ANT becomes a strong winner (+15%~+25% ROI, below +35% TP)
+        # Leave NVDA flat/slightly down (< +10% ROI)
+        client.post(
+            "/api/mock/step",
+            json={"action": "shock", "symbol": "ANT", "pct_change": -5.0, "auto_refresh": True},
+            headers=headers,
+        )
+        # Trigger 15:50 ET EOD close check
+        eod_res = client.post(
+            "/api/mock/step",
+            json={"action": "eod_close"},
+            headers=headers,
+        ).json()
+        closed_ids = [p["id"] for p in eod_res["refresh"]["closed_positions"]]
+
+        # Weak NVDA closed with EOD_CLOSE, strong ANT winner kept overnight!
+        assert pos_nvda["id"] in closed_ids
+        assert pos_ant["id"] not in closed_ids
+        closed_nvda = next(p for p in eod_res["refresh"]["closed_positions"] if p["id"] == pos_nvda["id"])
+        assert closed_nvda["exit_reason"] == "EOD_CLOSE"
+
+        # Now switch to ALL mode and trigger EOD check -> even strong ANT winner closes!
+        assert client.put("/api/settings", json={"eod_close_mode": "ALL"}, headers=headers).status_code == 200
+        eod_all = client.post("/api/mock/step", json={"action": "eod_close"}, headers=headers).json()
+        assert any(p["id"] == pos_ant["id"] and p["exit_reason"] == "EOD_CLOSE" for p in eod_all["refresh"]["closed_positions"])
+
+

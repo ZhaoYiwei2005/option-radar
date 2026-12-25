@@ -81,6 +81,34 @@ def is_us_trading_day(d: date) -> bool:
     return d not in nyse_holidays(d.year)
 
 
+def is_nyse_early_close_day(d: date) -> bool:
+    """Return True for standard NYSE 1:00 PM ET half-days (July 3, Black Friday, Christmas Eve)."""
+    if not is_us_trading_day(d):
+        return False
+    thanksgiving = _nth_weekday(d.year, 11, 3, 4)
+    black_friday = thanksgiving + timedelta(days=1)
+    if d == black_friday:
+        return True
+    if d.month == 12 and d.day == 24:
+        return True
+    if d.month == 7 and d.day == 3:
+        return True
+    return False
+
+
+def is_in_eod_close_window(now_utc: datetime | None = None) -> bool:
+    """Return True during the final 10 minutes before NYSE regular close (15:50-16:00 ET,
+    or 12:50-13:00 ET on early-close half-days)."""
+    now_et = (now_utc or datetime.now(NY_TZ)).astimezone(NY_TZ)
+    today = now_et.date()
+    if not is_us_trading_day(today):
+        return False
+    t = now_et.time()
+    if is_nyse_early_close_day(today):
+        return time(12, 50) <= t < time(13, 0)
+    return time(15, 50) <= t < time(16, 0)
+
+
 def is_third_friday(d: date) -> bool:
     return d.weekday() == 4 and 15 <= d.day <= 21
 

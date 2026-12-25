@@ -6,6 +6,7 @@ const EXIT_LABELS = {
   TAKE_PROFIT: "自动止盈 (ROI)",
   DTE_STOP: "临期保护 (DTE)",
   TIME_STOP: "时间止损",
+  EOD_CLOSE: "尾盘防过夜平仓",
   MANUAL: "手动平仓",
 };
 
@@ -962,6 +963,7 @@ function renderExitReasonChart(breakdown) {
         if (b.reason === "OPTION_STOP") return "#e06c6c";
         if (b.reason === "DTE_STOP") return "#b8860b";
         if (b.reason === "TIME_STOP") return "#5b4bb7";
+        if (b.reason === "EOD_CLOSE") return "#d97706";
         return "#938e83";
       })
     : ["#ece9e1"];
@@ -1021,7 +1023,15 @@ function renderJournalTable(trades) {
         <td class="py-3 px-3 mono text-[#5c5850]">${fmtPrice(t.entry_debit)} → ${fmtPrice(t.exit_price)}</td>
         <td class="py-3 px-3 mono text-[#938e83]">${t.trading_days_held} 天</td>
         <td class="py-3 px-3">
-          <span class="tag ${t.exit_reason === "TAKE_PROFIT" ? "tag-bull" : t.exit_reason === "MANUAL" ? "tag-neutral" : "tag-bear"}">
+          <span class="tag ${
+            t.exit_reason === "TAKE_PROFIT"
+              ? "tag-bull"
+              : t.exit_reason === "EOD_CLOSE"
+              ? "tag-warn"
+              : t.exit_reason === "MANUAL"
+              ? "tag-neutral"
+              : "tag-bear"
+          }">
             ${escapeHtml(EXIT_LABELS[t.exit_reason] || t.exit_reason || "--")}
           </span>
         </td>
@@ -1051,6 +1061,8 @@ async function loadSettings() {
     "max_contracts_cap",
     "option_stop_pct",
     "tp_max_profit_pct",
+    "eod_close_mode",
+    "eod_keep_winner_min_roi_pct",
     "max_hold_trading_days",
     "min_dte_exit",
     "stock_stop_buffer_pct",
@@ -1395,6 +1407,8 @@ function initEvents() {
       max_contracts_cap: Number($("set-max_contracts_cap").value),
       option_stop_pct: Number($("set-option_stop_pct").value),
       tp_max_profit_pct: Number($("set-tp_max_profit_pct").value),
+      eod_close_mode: $("set-eod_close_mode").value,
+      eod_keep_winner_min_roi_pct: Number($("set-eod_keep_winner_min_roi_pct").value),
       max_hold_trading_days: Number($("set-max_hold_trading_days").value),
       min_dte_exit: Number($("set-min_dte_exit").value),
       stock_stop_buffer_pct: Number($("set-stock_stop_buffer_pct").value),
@@ -1438,6 +1452,9 @@ function initEvents() {
   );
   $("btn-mock-day5").addEventListener("click", () =>
     runMockStep({ action: "advance_day", days: 5, auto_refresh: true }, "推进 +5 交易日")
+  );
+  $("btn-mock-eod").addEventListener("click", () =>
+    runMockStep({ action: "eod_close", auto_refresh: true }, "模拟 15:50 ET 尾盘防过夜检查")
   );
   $("btn-mock-empty").addEventListener("click", () => {
     const nextMode = !(state.dashboard?.mock_state?.empty_scan_mode);

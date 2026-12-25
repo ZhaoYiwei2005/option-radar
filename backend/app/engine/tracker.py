@@ -8,7 +8,7 @@ from datetime import date
 from typing import Any, Optional
 
 from app.db import Database, utc_now_iso
-from app.engine.market_calendar import count_trading_days_between
+from app.engine.market_calendar import count_trading_days_between, is_in_eod_close_window
 from app.engine.sizer import compute_account_summary
 from app.providers.base import MarketDataProvider
 
@@ -20,6 +20,7 @@ EXIT_REASON_LABELS: dict[str, str] = {
     "TAKE_PROFIT": "自动止盈 (ROI)",
     "DTE_STOP": "临期保护止损 (DTE)",
     "TIME_STOP": "时间止损 (持仓周期到期)",
+    "EOD_CLOSE": "尾盘防过夜平仓",
     "MANUAL": "人工手动平仓",
 }
 
@@ -60,8 +61,11 @@ def evaluate_exit_reason(
     min_dte_exit: int,
     trading_days_held: int,
     max_hold_trading_days: int,
+    is_eod_window: bool = False,
+    eod_close_mode: str = "OFF",
+    eod_keep_winner_min_roi_pct: float = 10.0,
 ) -> Optional[str]:
-    """Evaluate 5 automatic exit rules in strict priority order."""
+    """Evaluate automatic exit rules in strict priority order (including 15:50 ET EOD overnight cut)."""
     # 1. STOCK_STOP (primary invalidation stop)
     if direction == "BEARISH" and spot >= stock_stop_price:
         return "STOCK_STOP"
@@ -84,6 +88,14 @@ def evaluate_exit_reason(
     if trading_days_held >= max_hold_trading_days:
         return "TIME_STOP"
 
+    # 6. EOD_CLOSE (15:50 ET overnight risk control)
+    mode = (eod_close_mode or "OFF").upper()
+    if is_eod_window and mode != "OFF":
+        if mode == "ALL":
+            return "EOD_CLOSE"
+        if mode == "WEAK_ONLY" and unrealized_pct < float(eod_keep_winner_min_roi_pct):
+            return "EOD_CLOSE"
+
     return None
 
 
@@ -92,11 +104,17 @@ def refresh_positions(
     provider: MarketDataProvider,
     *,
     record_snapshot: bool = False,
+    force_eod_check: bool = False,
 ) -> dict[str, Any]:
-    """Mark all OPEN positions (executed + shadow) to market and enforce 5 exit rules."""
+    """Mark all OPEN positions (executed + shadow) to market and enforce exit rules."""
     settings = db.get_settings()
     slippage = float(settings.get("slippage_per_leg", 0.03))
     fee = float(settings.get("fee_per_leg", 0.52))
+    eod_close_mode = str(settings.get("eod_close_mode", "WEAK_ONLY")).upper()
+    eod_keep_winner_min_roi_pct = float(settings.get("eod_keep_winner_min_roi_pct", 10.0))
+    is_eod_window = bool(force_eod_check) or (
+        provider.name != "mock" and is_in_eod_close_window()
+    )
     today = provider.get_current_market_date()
     today_iso = today.isoformat()
     now_iso = utc_now_iso()
@@ -195,6 +213,9 @@ def refresh_positions(
             min_dte_exit=int(pos["min_dte_exit"]),
             trading_days_held=trading_days_held,
             max_hold_trading_days=int(pos["max_hold_trading_days"]),
+            is_eod_window=is_eod_window,
+            eod_close_mode=eod_close_mode,
+            eod_keep_winner_min_roi_pct=eod_keep_winner_min_roi_pct,
         )
 
         if exit_reason:
@@ -217,7 +238,12 @@ def refresh_positions(
                 closed_events.append(closed)
                 # Push prominent in-app notification for user's executed pool (is_shadow == 0)
                 if int(pos["is_shadow"]) == 0:
-                    level = "PROFIT" if exit_reason == "TAKE_PROFIT" else "STOP"
+                    if exit_reason == "TAKE_PROFIT":
+                        level = "PROFIT"
+                    elif exit_reason == "EOD_CLOSE" and unrealized_pnl >= 0:
+                        level = "INFO"
+                    else:
+                        level = "STOP"
                     reason_cn = EXIT_REASON_LABELS.get(exit_reason, exit_reason)
                     spread_desc = (
                         f"{symbol} {pos['expiration']} "

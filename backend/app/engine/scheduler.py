@@ -10,7 +10,7 @@ from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.cron import CronTrigger
 
 from app.db import Database
-from app.engine.market_calendar import NY_TZ, is_us_trading_day
+from app.engine.market_calendar import NY_TZ, is_nyse_early_close_day, is_us_trading_day
 from app.engine.scanner import run_scan
 from app.engine.tracker import record_equity_snapshot, refresh_positions
 from app.providers.base import MarketDataProvider
@@ -63,6 +63,28 @@ class RadarScheduler:
         except Exception as exc:  # noqa: BLE001
             logger.exception("Scheduled intraday tracker failed: %s", exc)
 
+    def _job_eod_risk_cut(self, *, early_close_only: bool = False) -> None:
+        if not self._can_run_market_job():
+            return
+        today_et = datetime.now(NY_TZ).date()
+        is_early = is_nyse_early_close_day(today_et)
+        if early_close_only and not is_early:
+            return
+        if not early_close_only and is_early:
+            return
+        try:
+            provider = self._provider_getter()
+            result = refresh_positions(
+                self._db, provider, record_snapshot=True, force_eod_check=True
+            )
+            logger.info(
+                "EOD overnight risk cut done: checked=%s closed=%s",
+                result["checked_count"],
+                result["closed_count"],
+            )
+        except Exception as exc:  # noqa: BLE001
+            logger.exception("Scheduled EOD overnight risk cut failed: %s", exc)
+
     def _job_eod_snapshot(self) -> None:
         if not self._can_run_market_job():
             return
@@ -104,7 +126,26 @@ class RadarScheduler:
             max_instances=1,
             coalesce=True,
         )
-        # 3. EOD equity snapshot: 16:05 ET Mon-Fri
+        # 3. EOD overnight risk cut: 15:50 ET regular days + 12:50 ET NYSE half-days
+        self._scheduler.add_job(
+            self._job_eod_risk_cut,
+            CronTrigger(day_of_week="mon-fri", hour=15, minute=50, timezone=NY_TZ),
+            kwargs={"early_close_only": False},
+            id="eod_risk_cut_regular",
+            replace_existing=True,
+            max_instances=1,
+            coalesce=True,
+        )
+        self._scheduler.add_job(
+            self._job_eod_risk_cut,
+            CronTrigger(day_of_week="mon-fri", hour=12, minute=50, timezone=NY_TZ),
+            kwargs={"early_close_only": True},
+            id="eod_risk_cut_early_close",
+            replace_existing=True,
+            max_instances=1,
+            coalesce=True,
+        )
+        # 4. EOD equity snapshot: 16:05 ET Mon-Fri
         self._scheduler.add_job(
             self._job_eod_snapshot,
             CronTrigger(day_of_week="mon-fri", hour=16, minute=5, timezone=NY_TZ),

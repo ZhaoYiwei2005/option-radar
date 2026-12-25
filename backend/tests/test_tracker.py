@@ -383,3 +383,96 @@ def test_shadow_pool_does_not_pollute_executed_ledger_or_notifications():
     # Shadow exits must not spam user executed AUTO_EXIT notifications
     assert db.list_notifications(limit=10) == []
     db.close()
+
+
+def test_eod_close_modes_weak_only_vs_all_and_half_days():
+    from app.engine.market_calendar import is_nyse_early_close_day
+
+    assert is_nyse_early_close_day(date(2026, 12, 24)) is True   # Christmas Eve
+    assert is_nyse_early_close_day(date(2026, 11, 27)) is True   # Black Friday
+    assert is_nyse_early_close_day(date(2026, 12, 28)) is False  # Regular Monday
+
+    # WEAK_ONLY: keep >= +10% winner overnight, cut < +10% weak/losing position at 15:50 ET
+    assert (
+        evaluate_exit_reason(
+            direction="BULLISH",
+            spot=148.0,
+            stock_stop_price=140.0,
+            unrealized_pnl=300.0,
+            unrealized_pct=15.0,
+            option_stop_pct=40.0,
+            max_profit_total=2000.0,
+            tp_max_profit_pct=35.0,
+            remaining_dte=30,
+            min_dte_exit=14,
+            trading_days_held=0,
+            max_hold_trading_days=10,
+            is_eod_window=True,
+            eod_close_mode="WEAK_ONLY",
+            eod_keep_winner_min_roi_pct=10.0,
+        )
+        is None
+    )
+    assert (
+        evaluate_exit_reason(
+            direction="BULLISH",
+            spot=146.0,
+            stock_stop_price=140.0,
+            unrealized_pnl=80.0,
+            unrealized_pct=4.0,
+            option_stop_pct=40.0,
+            max_profit_total=2000.0,
+            tp_max_profit_pct=35.0,
+            remaining_dte=30,
+            min_dte_exit=14,
+            trading_days_held=0,
+            max_hold_trading_days=10,
+            is_eod_window=True,
+            eod_close_mode="WEAK_ONLY",
+            eod_keep_winner_min_roi_pct=10.0,
+        )
+        == "EOD_CLOSE"
+    )
+    # ALL: forcibly closes even a +20% winner at 15:50 ET
+    assert (
+        evaluate_exit_reason(
+            direction="BULLISH",
+            spot=150.0,
+            stock_stop_price=140.0,
+            unrealized_pnl=400.0,
+            unrealized_pct=20.0,
+            option_stop_pct=40.0,
+            max_profit_total=2000.0,
+            tp_max_profit_pct=35.0,
+            remaining_dte=30,
+            min_dte_exit=14,
+            trading_days_held=0,
+            max_hold_trading_days=10,
+            is_eod_window=True,
+            eod_close_mode="ALL",
+            eod_keep_winner_min_roi_pct=10.0,
+        )
+        == "EOD_CLOSE"
+    )
+    # Outside EOD window, WEAK_ONLY / ALL does not trigger
+    assert (
+        evaluate_exit_reason(
+            direction="BULLISH",
+            spot=146.0,
+            stock_stop_price=140.0,
+            unrealized_pnl=-100.0,
+            unrealized_pct=-5.0,
+            option_stop_pct=40.0,
+            max_profit_total=2000.0,
+            tp_max_profit_pct=35.0,
+            remaining_dte=30,
+            min_dte_exit=14,
+            trading_days_held=0,
+            max_hold_trading_days=10,
+            is_eod_window=False,
+            eod_close_mode="ALL",
+            eod_keep_winner_min_roi_pct=10.0,
+        )
+        is None
+    )
+

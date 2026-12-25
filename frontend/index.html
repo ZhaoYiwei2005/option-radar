@@ -9,7 +9,7 @@
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&family=Instrument+Serif:ital@0;1&family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
-  <link rel="stylesheet" href="./styles.css?v=3" />
+  <link rel="stylesheet" href="./styles.css?v=4" />
 </head>
 <body class="flex flex-col">
 
@@ -336,6 +336,7 @@
           <div class="flex flex-wrap gap-2">
             <button class="btn btn-ghost" id="btn-mock-day1">+1 交易日</button>
             <button class="btn btn-ghost" id="btn-mock-day5">+5 交易日</button>
+            <button class="btn btn-ghost" id="btn-mock-eod">模拟 15:50 尾盘检查</button>
             <button class="btn btn-ghost" id="btn-mock-empty">空仓日行情</button>
             <button class="btn btn-bear-soft" id="btn-mock-reset">重置价格</button>
           </div>
@@ -457,6 +458,18 @@
             <div>
               <label class="block text-xs text-[#5c5850] mb-1">财报剔除天数</label>
               <input id="set-earnings_blackout_days" type="number" step="1" class="input-light mono" />
+            </div>
+            <div class="col-span-2">
+              <label class="block text-xs text-[#5c5850] mb-1">尾盘防过夜规则（美东 15:50 / 半日市 12:50）</label>
+              <select id="set-eod_close_mode" class="input-light">
+                <option value="WEAK_ONLY">仅平弱单 / 亏单，留强势赢家过夜（推荐）</option>
+                <option value="ALL">15:50 全部强制平仓（绝不过夜）</option>
+                <option value="OFF">关闭（按波段规则正常过夜）</option>
+              </select>
+            </div>
+            <div class="col-span-2">
+              <label class="block text-xs text-[#5c5850] mb-1">留过夜最低浮盈门槛（本金 ROI %，仅弱单模式生效）</label>
+              <input id="set-eod_keep_winner_min_roi_pct" type="number" step="1" class="input-light mono" />
             </div>
           </div>
         </div>
@@ -714,6 +727,6 @@
   <!-- Toast Stack -->
   <div id="toast-container"></div>
 
-  <script type="module" src="./app.js?v=3"></script>
+  <script type="module" src="./app.js?v=4"></script>
 </body>
 </html>

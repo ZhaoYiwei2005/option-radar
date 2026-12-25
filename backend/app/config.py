@@ -64,6 +64,8 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "stock_stop_buffer_pct": 0.5,  # 0.5% => 1.005 for bearish, 0.995 for bullish
     "option_stop_pct": 40.0,       # -40% hard stop on spread cost basis
     "tp_max_profit_pct": 35.0,     # take profit at +35% ROI on spread cost basis
+    "eod_close_mode": "WEAK_ONLY", # 'OFF' | 'WEAK_ONLY' | 'ALL' (15:50 ET check)
+    "eod_keep_winner_min_roi_pct": 10.0,  # in WEAK_ONLY mode, keep overnight only if ROI >= +10%
     # Slippage & Fee Model
     "slippage_per_leg": 0.03,
     "fee_per_leg": 0.52,

@@ -42,7 +42,7 @@ class UpdatePositionRulesRequest(BaseModel):
 
 
 class MockStepRequest(BaseModel):
-    action: Literal["advance_day", "shock", "reset", "empty_scan_mode"] = "advance_day"
+    action: Literal["advance_day", "shock", "reset", "empty_scan_mode", "eod_close"] = "advance_day"
     days: int = Field(default=1, ge=1, le=30)
     symbol: Optional[str] = None
     pct_change: Optional[float] = Field(default=None, ge=-60.0, le=100.0)
@@ -62,6 +62,8 @@ class SettingsUpdateRequest(BaseModel):
     stock_stop_buffer_pct: Optional[float] = Field(default=None, ge=0, le=10)
     option_stop_pct: Optional[float] = Field(default=None, gt=0, le=100)
     tp_max_profit_pct: Optional[float] = Field(default=None, gt=0, le=500)
+    eod_close_mode: Optional[Literal["OFF", "WEAK_ONLY", "ALL"]] = None
+    eod_keep_winner_min_roi_pct: Optional[float] = Field(default=None, ge=-50, le=200)
     slippage_per_leg: Optional[float] = Field(default=None, ge=0, le=2)
     fee_per_leg: Optional[float] = Field(default=None, ge=0, le=20)
     min_rs_vs_qqq_pct: Optional[float] = Field(default=None, ge=0.1, le=20)

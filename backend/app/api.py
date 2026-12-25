@@ -444,10 +444,13 @@ def list_positions(
 def trigger_positions_refresh(
     request: Request,
     provider: Optional[str] = Query(default=None),
+    eod_check: bool = Query(default=False),
     db: Database = Depends(get_db),
 ) -> dict[str, Any]:
     active_provider = get_active_provider(request, provider)
-    return refresh_positions(db, active_provider, record_snapshot=False)
+    return refresh_positions(
+        db, active_provider, record_snapshot=False, force_eod_check=eod_check
+    )
 
 
 @api_router.post("/positions/{position_id}/close")
@@ -514,11 +517,17 @@ def mock_step(
         state = mock_provider.set_empty_scan_mode(bool(payload.empty_scan))
     elif payload.action == "reset":
         state = mock_provider.reset()
+    elif payload.action == "eod_close":
+        state = mock_provider.get_state_summary()
     else:
         raise HTTPException(status_code=400, detail="Unsupported mock action")
 
     refresh_result = None
-    if payload.auto_refresh and payload.action in {"advance_day", "shock"}:
+    if payload.action == "eod_close":
+        refresh_result = refresh_positions(
+            db, mock_provider, record_snapshot=True, force_eod_check=True
+        )
+    elif payload.auto_refresh and payload.action in {"advance_day", "shock"}:
         refresh_result = refresh_positions(db, mock_provider, record_snapshot=True)
 
     return {
